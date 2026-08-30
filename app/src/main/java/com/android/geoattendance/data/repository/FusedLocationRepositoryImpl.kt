@@ -1,4 +1,4 @@
-package com.android.geoattendance.data.location
+package com.android.geoattendance.data.repository
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -22,11 +22,13 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
 
-class FusedLocationRepository @Inject constructor(
+class FusedLocationRepositoryImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val client: FusedLocationProviderClient
 ) : LocationRepository {
+
     @SuppressLint("MissingPermission")
     override fun observeLocation(permissionGranted: Boolean): Flow<LocationState> = callbackFlow {
         if (!permissionGranted || !hasPermission()) {
@@ -39,14 +41,18 @@ class FusedLocationRepository @Inject constructor(
             close()
             return@callbackFlow
         }
+
         trySend(LocationState.Loading)
         var hasDeliveredLocation = false
         val unavailableJob = launch {
-            delay(15_000L)
+            delay(INITIAL_LOCATION_TIMEOUT_MILLIS.milliseconds)
             if (!hasDeliveredLocation) trySend(LocationState.Unavailable)
         }
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
-            .setMinUpdateIntervalMillis(2_000L)
+        val request = LocationRequest.Builder(
+            Priority.PRIORITY_HIGH_ACCURACY,
+            LOCATION_UPDATE_INTERVAL_MILLIS
+        )
+            .setMinUpdateIntervalMillis(MIN_LOCATION_UPDATE_INTERVAL_MILLIS)
             .setWaitForAccurateLocation(false)
             .build()
         val callback = object : LocationCallback() {
@@ -54,20 +60,17 @@ class FusedLocationRepository @Inject constructor(
                 val location = result.lastLocation ?: return
                 hasDeliveredLocation = true
                 unavailableJob.cancel()
-                trySend(
-                    LocationState.Available(
-                        CurrentLocation(location.latitude, location.longitude, location.accuracy)
-                    )
-                )
+                trySend(LocationState.Available(location.toDomain()))
             }
-
         }
+
         try {
             client.requestLocationUpdates(request, callback, context.mainLooper)
         } catch (_: SecurityException) {
             trySend(LocationState.PermissionDenied)
             close()
         }
+
         awaitClose {
             unavailableJob.cancel()
             client.removeLocationUpdates(callback)
@@ -78,9 +81,9 @@ class FusedLocationRepository @Inject constructor(
     override suspend fun getCurrentLocation(permissionGranted: Boolean): CurrentLocation? {
         if (!permissionGranted || !hasPermission() || !isLocationEnabled()) return null
         return try {
-            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await()?.let {
-                CurrentLocation(it.latitude, it.longitude, it.accuracy)
-            }
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                .await()
+                ?.toDomain()
         } catch (_: Exception) {
             null
         }
@@ -101,4 +104,16 @@ class FusedLocationRepository @Inject constructor(
                     context,
                     Manifest.permission.ACCESS_COARSE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED
+
+    private fun android.location.Location.toDomain() = CurrentLocation(
+        latitude = latitude,
+        longitude = longitude,
+        accuracyInMeters = accuracy
+    )
+
+    private companion object {
+        const val LOCATION_UPDATE_INTERVAL_MILLIS = 5_000L
+        const val MIN_LOCATION_UPDATE_INTERVAL_MILLIS = 2_000L
+        const val INITIAL_LOCATION_TIMEOUT_MILLIS = 15_000L
+    }
 }

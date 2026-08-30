@@ -2,11 +2,8 @@ package com.android.geoattendance.presentation.attendance
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.android.geoattendance.domain.model.AttendanceEligibility
 import com.android.geoattendance.domain.model.AttendanceStatus
-import com.android.geoattendance.domain.model.LocationState
 import com.android.geoattendance.domain.model.MarkAttendanceResult
-import com.android.geoattendance.domain.model.OfficeLocation
 import com.android.geoattendance.domain.usecase.CheckAttendanceEligibilityUseCase
 import com.android.geoattendance.domain.usecase.HasMarkedAttendanceTodayUseCase
 import com.android.geoattendance.domain.usecase.MarkAttendanceUseCase
@@ -23,25 +20,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
-
-data class AttendanceUiState(
-    val office: OfficeLocation? = null,
-    val locationState: LocationState = LocationState.PermissionDenied,
-    val permissionGranted: Boolean = false,
-    val eligibility: AttendanceEligibility? = null,
-    val isSettingOffice: Boolean = false,
-    val isMarking: Boolean = false,
-    val hasMarkedAttendanceToday: Boolean = false,
-    val message: String? = null
-)
-
-sealed interface AttendanceAction {
-    data class PermissionChanged(val granted: Boolean) : AttendanceAction
-    data object SetOfficeLocation : AttendanceAction
-    data object MarkAttendance : AttendanceAction
-    data object RefreshLocation : AttendanceAction
-    data object MessageShown : AttendanceAction
-}
 
 @HiltViewModel
 class AttendanceViewModel @Inject constructor(
@@ -79,7 +57,6 @@ class AttendanceViewModel @Inject constructor(
             is AttendanceAction.PermissionChanged -> updatePermission(action.granted)
             AttendanceAction.SetOfficeLocation -> setOfficeLocation()
             AttendanceAction.MarkAttendance -> mark()
-            AttendanceAction.RefreshLocation -> restartLocation()
             AttendanceAction.MessageShown -> _state.update { it.copy(message = null) }
         }
     }
@@ -157,12 +134,4 @@ class AttendanceViewModel @Inject constructor(
             updateEligibility()
         }
     }
-}
-
-fun AttendanceStatus.displayName(): String = when (this) {
-    AttendanceStatus.SUCCESS -> "Success"
-    AttendanceStatus.FAILED_OUT_OF_RANGE -> "Out of range"
-    AttendanceStatus.FAILED_LOCATION_UNAVAILABLE -> "Location unavailable"
-    AttendanceStatus.FAILED_PERMISSION_DENIED -> "Permission denied"
-    AttendanceStatus.FAILED_OUTSIDE_ALLOWED_TIME -> "Outside allowed time"
 }

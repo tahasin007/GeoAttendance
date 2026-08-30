@@ -92,7 +92,6 @@ fun AttendanceRoute(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.onAction(AttendanceAction.PermissionChanged(hasPermission()))
-                viewModel.onAction(AttendanceAction.RefreshLocation)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -290,7 +289,7 @@ private fun AttendanceScreen(
                 Spacer(Modifier.width(8.dp)); Text("Mark Attendance")
             }
             Text(
-                "Attendance succeeds from 6:00 AM to 10:00 AM while you are within 50 m of the saved office.",
+                "Attendance succeeds from 6:00 AM to 11:00 AM while you are within 50 m of the saved office.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

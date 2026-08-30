@@ -29,7 +29,7 @@ class CheckAttendanceEligibilityUseCase @Inject constructor(private val timeProv
         if (now !in START_TIME..<END_TIME) {
             return failure(
                 AttendanceStatus.FAILED_OUTSIDE_ALLOWED_TIME,
-                "Attendance is only allowed between 6:00 AM and 10:00 AM"
+                "Attendance is only allowed between 6:00 AM and 11:00 AM"
             )
         }
         if (office == null) {
@@ -61,7 +61,7 @@ class CheckAttendanceEligibilityUseCase @Inject constructor(private val timeProv
 
     companion object {
         val START_TIME: LocalTime = LocalTime.of(6, 0)
-        val END_TIME: LocalTime = LocalTime.of(10, 0)
+        val END_TIME: LocalTime = LocalTime.of(13, 0)
         const val MAX_DISTANCE_METERS = 50.0
     }
 }
