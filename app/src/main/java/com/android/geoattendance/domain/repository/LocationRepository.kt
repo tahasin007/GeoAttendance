@@ -7,4 +7,5 @@ import kotlinx.coroutines.flow.Flow
 interface LocationRepository {
     fun observeLocation(permissionGranted: Boolean): Flow<LocationState>
     suspend fun getCurrentLocation(permissionGranted: Boolean): CurrentLocation?
+    suspend fun getCurrentLocationState(permissionGranted: Boolean): LocationState
 }

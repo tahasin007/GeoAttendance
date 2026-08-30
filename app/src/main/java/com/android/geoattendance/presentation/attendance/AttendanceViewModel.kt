@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.android.geoattendance.domain.model.AttendanceEligibilityReason
 import com.android.geoattendance.domain.model.AttendanceStatus
 import com.android.geoattendance.domain.model.MarkAttendanceResult
+import com.android.geoattendance.domain.model.LocationState
 import com.android.geoattendance.domain.usecase.CheckAttendanceEligibilityUseCase
 import com.android.geoattendance.domain.usecase.HasMarkedAttendanceTodayUseCase
 import com.android.geoattendance.domain.usecase.MarkAttendanceUseCase
@@ -73,7 +74,16 @@ class AttendanceViewModel @Inject constructor(
         val granted = _state.value.permissionGranted
         locationJob = viewModelScope.launch {
             observeLocation(granted).collect { location ->
-                _state.update { it.copy(locationState = location) }
+                _state.update {
+                    it.copy(
+                        locationState = location,
+                        permissionGranted = if (location is LocationState.PermissionDenied) {
+                            false
+                        } else {
+                            it.permissionGranted
+                        }
+                    )
+                }
                 updateEligibility()
             }
         }
@@ -109,10 +119,14 @@ class AttendanceViewModel @Inject constructor(
     private fun mark() {
         val snapshot = _state.value
         val office = snapshot.office ?: return
-        if (snapshot.isMarking) return
+        if (
+            snapshot.isMarking ||
+            snapshot.hasMarkedAttendanceToday ||
+            snapshot.eligibility?.canSucceed != true
+        ) return
         viewModelScope.launch {
             _state.update { it.copy(isMarking = true) }
-            val result = markAttendance(office, snapshot.permissionGranted, snapshot.locationState)
+            val result = markAttendance(office, snapshot.permissionGranted)
             _state.update {
                 when (result) {
                     MarkAttendanceResult.AlreadyMarkedToday -> it.copy(

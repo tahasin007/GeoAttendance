@@ -44,6 +44,7 @@ class FusedLocationRepositoryImpl @Inject constructor(
 
         trySend(LocationState.Loading)
         var hasDeliveredLocation = false
+        var accessWasBlocked = false
         val unavailableJob = launch {
             delay(INITIAL_LOCATION_TIMEOUT_MILLIS.milliseconds)
             if (!hasDeliveredLocation) trySend(LocationState.Unavailable)
@@ -57,10 +58,41 @@ class FusedLocationRepositoryImpl @Inject constructor(
             .build()
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
+                if (!hasPermission()) {
+                    accessWasBlocked = true
+                    trySend(LocationState.PermissionDenied)
+                    return
+                }
+                if (!isLocationEnabled()) {
+                    accessWasBlocked = true
+                    trySend(LocationState.Disabled)
+                    return
+                }
                 val location = result.lastLocation ?: return
+                accessWasBlocked = false
                 hasDeliveredLocation = true
                 unavailableJob.cancel()
                 trySend(LocationState.Available(location.toDomain()))
+            }
+        }
+
+        val accessMonitorJob = launch {
+            while (true) {
+                delay(LOCATION_ACCESS_CHECK_INTERVAL_MILLIS)
+                when {
+                    !hasPermission() -> {
+                        accessWasBlocked = true
+                        trySend(LocationState.PermissionDenied)
+                    }
+                    !isLocationEnabled() -> {
+                        accessWasBlocked = true
+                        trySend(LocationState.Disabled)
+                    }
+                    accessWasBlocked -> {
+                        accessWasBlocked = false
+                        trySend(LocationState.Loading)
+                    }
+                }
             }
         }
 
@@ -73,19 +105,29 @@ class FusedLocationRepositoryImpl @Inject constructor(
 
         awaitClose {
             unavailableJob.cancel()
+            accessMonitorJob.cancel()
             client.removeLocationUpdates(callback)
         }
     }
 
     @SuppressLint("MissingPermission")
     override suspend fun getCurrentLocation(permissionGranted: Boolean): CurrentLocation? {
-        if (!permissionGranted || !hasPermission() || !isLocationEnabled()) return null
+        return (getCurrentLocationState(permissionGranted) as? LocationState.Available)?.location
+    }
+
+    @SuppressLint("MissingPermission")
+    override suspend fun getCurrentLocationState(permissionGranted: Boolean): LocationState {
+        if (!permissionGranted || !hasPermission()) return LocationState.PermissionDenied
+        if (!isLocationEnabled()) return LocationState.Disabled
         return try {
             client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                 .await()
-                ?.toDomain()
+                ?.let { LocationState.Available(it.toDomain()) }
+                ?: LocationState.Unavailable
+        } catch (_: SecurityException) {
+            LocationState.PermissionDenied
         } catch (_: Exception) {
-            null
+            LocationState.Unavailable
         }
     }
 
@@ -115,5 +157,6 @@ class FusedLocationRepositoryImpl @Inject constructor(
         const val LOCATION_UPDATE_INTERVAL_MILLIS = 5_000L
         const val MIN_LOCATION_UPDATE_INTERVAL_MILLIS = 2_000L
         const val INITIAL_LOCATION_TIMEOUT_MILLIS = 15_000L
+        const val LOCATION_ACCESS_CHECK_INTERVAL_MILLIS = 1_000L
     }
 }

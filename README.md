@@ -96,6 +96,7 @@ Failed user-triggered attempts remain in history. After one successful attendanc
 - Preferred interval: 5 seconds
 - Minimum accepted interval: 2 seconds
 - Initial-fix timeout: 15 seconds
+- Permission/provider-state check: every 1 second while observation is active
 
 Android determines the actual delivery frequency based on GPS signal, approximate versus precise permission, device conditions, and Play services. If a new stream receives no fix within 15 seconds, the UI reports that the current location is unavailable.
 

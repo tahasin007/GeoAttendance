@@ -170,7 +170,9 @@ internal fun AttendanceScreen(
 
             Button(
                 onClick = onMark,
-                enabled = state.office != null && !state.isMarking && !state.hasMarkedAttendanceToday,
+                enabled = state.eligibility?.canSucceed == true &&
+                        !state.isMarking &&
+                        !state.hasMarkedAttendanceToday,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
