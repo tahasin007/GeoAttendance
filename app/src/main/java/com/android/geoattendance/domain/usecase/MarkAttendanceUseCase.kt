@@ -19,7 +19,12 @@ class MarkAttendanceUseCase @Inject constructor(
         locationState: LocationState
     ): MarkAttendanceResult {
         val today = timeProvider.todayEpochRange()
-        if (repository.hasSuccessfulAttendanceBetween(today.first, today.last + 1)) {
+        if (
+            repository.hasSuccessfulAttendanceBetween(
+                startInclusive = today.startInclusive,
+                endExclusive = today.endExclusive
+            )
+        ) {
             return MarkAttendanceResult.AlreadyMarkedToday
         }
         val eligibility = eligibilityUseCase(permissionGranted, locationState, office)

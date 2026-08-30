@@ -28,13 +28,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.geoattendance.domain.model.AttendanceRecord
 import com.android.geoattendance.domain.model.AttendanceStatus
 import com.android.geoattendance.presentation.attendance.displayName
@@ -44,18 +41,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-@Composable
-fun AttendanceHistoryRoute(
-    onBack: () -> Unit,
-    viewModel: AttendanceHistoryViewModel = hiltViewModel()
-) {
-    val history by viewModel.history.collectAsStateWithLifecycle()
-    AttendanceHistoryScreen(history, onBack)
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AttendanceHistoryScreen(records: List<AttendanceRecord>, onBack: () -> Unit) {
+internal fun AttendanceHistoryScreen(records: List<AttendanceRecord>, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -179,7 +167,7 @@ private fun AttendanceRecordCard(record: AttendanceRecord) {
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (success) Color(0xFFDCF7E8) else MaterialTheme.colorScheme.errorContainer
+                    color = if (success) Color(0xFF006722) else MaterialTheme.colorScheme.errorContainer
                 ) {
                     Text(
                         if (success) "SUCCESS" else "FAILED",

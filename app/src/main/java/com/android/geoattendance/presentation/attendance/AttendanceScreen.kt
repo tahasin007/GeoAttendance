@@ -1,12 +1,5 @@
 package com.android.geoattendance.presentation.attendance
 
-import android.Manifest
-import android.app.Activity
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,119 +32,19 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.geoattendance.domain.model.LocationState
 import com.android.geoattendance.presentation.components.GradientHeroCard
 import com.android.geoattendance.presentation.components.Pill
 import com.android.geoattendance.presentation.components.SectionCard
 import kotlin.math.roundToInt
 
-@Composable
-fun AttendanceRoute(
-    onHistory: () -> Unit,
-    viewModel: AttendanceViewModel = hiltViewModel()
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    var permissionRequested by rememberSaveable { mutableStateOf(false) }
-
-    fun hasPermission(): Boolean = listOf(
-        Manifest.permission.ACCESS_FINE_LOCATION,
-        Manifest.permission.ACCESS_COARSE_LOCATION
-    ).any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        permissionRequested = true
-        viewModel.onAction(AttendanceAction.PermissionChanged(result.values.any { it }))
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onAction(AttendanceAction.PermissionChanged(hasPermission()))
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    LaunchedEffect(state.message) {
-        state.message?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.onAction(AttendanceAction.MessageShown)
-        }
-    }
-
-    val activity = context as? Activity
-    val permanentlyDenied = permissionRequested && !hasPermission() && activity != null &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(
-                activity,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(
-                activity,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            )
-
-    AttendanceScreen(
-        state = state,
-        snackbarHostState = snackbarHostState,
-        onHistory = onHistory,
-        onSetOffice = {
-            if (hasPermission()) viewModel.onAction(AttendanceAction.SetOfficeLocation)
-            else permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
-        },
-        onMark = { viewModel.onAction(AttendanceAction.MarkAttendance) },
-        onPermission = {
-            if (permanentlyDenied) {
-                context.startActivity(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        "package:${context.packageName}".toUri()
-                    )
-                )
-            } else permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
-        },
-        onLocationSettings = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AttendanceScreen(
+internal fun AttendanceScreen(
     state: AttendanceUiState,
     snackbarHostState: SnackbarHostState,
     onHistory: () -> Unit,
@@ -213,7 +106,7 @@ private fun AttendanceScreen(
                     color = Color.White
                 )
                 Text(
-                    state.eligibility?.reason ?: "Office location is not set",
+                    state.eligibility?.reason?.displayMessage() ?: "Office location is not set",
                     color = Color.White.copy(alpha = .9f)
                 )
                 Pill(

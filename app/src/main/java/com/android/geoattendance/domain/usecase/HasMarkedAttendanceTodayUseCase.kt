@@ -10,6 +10,9 @@ class HasMarkedAttendanceTodayUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(): Boolean {
         val range = timeProvider.todayEpochRange()
-        return repository.hasSuccessfulAttendanceBetween(range.first, range.last + 1)
+        return repository.hasSuccessfulAttendanceBetween(
+            startInclusive = range.startInclusive,
+            endExclusive = range.endExclusive
+        )
     }
 }

@@ -2,6 +2,7 @@ package com.android.geoattendance.presentation.attendance
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.geoattendance.domain.model.AttendanceEligibilityReason
 import com.android.geoattendance.domain.model.AttendanceStatus
 import com.android.geoattendance.domain.model.MarkAttendanceResult
 import com.android.geoattendance.domain.usecase.CheckAttendanceEligibilityUseCase
@@ -83,7 +84,7 @@ class AttendanceViewModel @Inject constructor(
         val eligibility = if (state.office == null) null else if (state.hasMarkedAttendanceToday) {
             checkEligibility(state.permissionGranted, state.locationState, state.office).copy(
                 canSucceed = false,
-                reason = "Attendance is already marked for today"
+                reason = AttendanceEligibilityReason.ALREADY_MARKED_TODAY
             )
         } else {
             checkEligibility(state.permissionGranted, state.locationState, state.office)
