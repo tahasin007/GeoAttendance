@@ -22,7 +22,10 @@ fun GeoAttendanceNavHost() {
             })
         }
         composable(HISTORY) {
-            AttendanceHistoryRoute(onBack = { navController.popBackStack() })
+            AttendanceHistoryRoute(onBack = {
+                // A plain popBackStack() on a double tap would also pop the start screen.
+                navController.popBackStack(ATTENDANCE, inclusive = false)
+            })
         }
     }
 }

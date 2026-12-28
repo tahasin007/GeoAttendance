@@ -10,6 +10,6 @@ fun AttendanceHistoryRoute(
     onBack: () -> Unit,
     viewModel: AttendanceHistoryViewModel = hiltViewModel()
 ) {
-    val history by viewModel.history.collectAsStateWithLifecycle()
-    AttendanceHistoryScreen(records = history, onBack = onBack)
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    AttendanceHistoryScreen(state = state, onBack = onBack)
 }

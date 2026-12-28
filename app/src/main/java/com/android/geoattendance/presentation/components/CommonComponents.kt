@@ -5,9 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +26,29 @@ import androidx.compose.ui.unit.dp
 import com.android.geoattendance.ui.theme.GeoBlue
 import com.android.geoattendance.ui.theme.GeoBlueDark
 import com.android.geoattendance.ui.theme.GeoCyan
+
+@Composable
+fun TopBarTitle(title: String, subtitle: String) {
+    Column {
+        Text(title)
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+fun ButtonLabel(text: String, icon: ImageVector, isLoading: Boolean) {
+    if (isLoading) {
+        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+    } else {
+        Icon(icon, null, Modifier.size(20.dp))
+    }
+    Spacer(Modifier.width(8.dp))
+    Text(text)
+}
 
 @Composable
 fun GradientHeroCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {

@@ -11,7 +11,9 @@ private val DarkColorScheme = darkColorScheme(
     background = DarkBackground,
     surface = DarkSurface,
     surfaceVariant = DarkSurfaceVariant,
-    primaryContainer = androidx.compose.ui.graphics.Color(0xFF2E3AB8)
+    surfaceContainerLow = DarkCard,
+    onPrimary = DarkOnPrimary,
+    primaryContainer = DarkPrimaryContainer
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -19,7 +21,8 @@ private val LightColorScheme = lightColorScheme(
     background = LightBackground,
     surface = LightSurface,
     surfaceVariant = LightSurfaceVariant,
-    primaryContainer = androidx.compose.ui.graphics.Color(0xFFE4E7FF)
+    surfaceContainerLow = LightCard,
+    primaryContainer = LightPrimaryContainer
 )
 
 @Composable

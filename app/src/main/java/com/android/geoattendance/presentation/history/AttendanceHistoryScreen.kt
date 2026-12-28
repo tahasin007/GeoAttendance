@@ -36,100 +36,93 @@ import com.android.geoattendance.domain.model.AttendanceRecord
 import com.android.geoattendance.domain.model.AttendanceStatus
 import com.android.geoattendance.presentation.attendance.displayName
 import com.android.geoattendance.presentation.components.GradientHeroCard
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import com.android.geoattendance.presentation.components.Pill
+import com.android.geoattendance.presentation.components.TopBarTitle
+import com.android.geoattendance.presentation.format.formatCoordinates
+import com.android.geoattendance.presentation.format.formatDateTime
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AttendanceHistoryScreen(records: List<AttendanceRecord>, onBack: () -> Unit) {
+internal fun AttendanceHistoryScreen(state: AttendanceHistoryUiState, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            "Back"
-                        )
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 },
-                title = {
-                    Column {
-                        Text("Attendance history"); Text(
-                        "Your submitted attempts",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    }
-                }
+                title = { TopBarTitle("Attendance history", "Your submitted attempts") }
             )
         }
     ) { padding ->
-        if (records.isEmpty()) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Icon(
-                        Icons.Default.History,
-                        null,
-                        Modifier
-                            .padding(20.dp)
-                            .size(38.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Spacer(Modifier.height(18.dp))
-                Text("No attendance attempts yet", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Only attempts you submit will appear here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            LazyColumn(
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    GradientHeroCard {
-                        Text(
-                            "Attempt overview",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            HistoryMetric(
-                                "Successful",
-                                records.count { it.status == AttendanceStatus.SUCCESS },
-                                Modifier.weight(1f)
-                            )
-                            HistoryMetric(
-                                "Failed",
-                                records.count { it.status != AttendanceStatus.SUCCESS },
-                                Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-                items(records, key = { it.id }) { AttendanceRecordCard(it) }
+        when (state) {
+            AttendanceHistoryUiState.Loading -> Unit
+            is AttendanceHistoryUiState.Loaded -> if (state.records.isEmpty()) {
+                EmptyHistory(Modifier.padding(padding))
+            } else {
+                HistoryList(state, Modifier.padding(padding))
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyHistory(modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Icon(
+                Icons.Default.History,
+                null,
+                Modifier
+                    .padding(20.dp)
+                    .size(38.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("No attendance attempts yet", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Only attempts you submit will appear here.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun HistoryList(history: AttendanceHistoryUiState.Loaded, modifier: Modifier = Modifier) {
+    LazyColumn(
+        modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            GradientHeroCard {
+                Text(
+                    "Attempt overview",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HistoryMetric("Successful", history.successCount, Modifier.weight(1f))
+                    HistoryMetric("Failed", history.failedCount, Modifier.weight(1f))
+                }
+            }
+        }
+        items(history.records, key = { it.id }) { AttendanceRecordCard(it) }
     }
 }
 
@@ -160,37 +153,31 @@ private fun AttendanceRecordCard(record: AttendanceRecord) {
                 Column(Modifier.weight(1f)) {
                     Text(record.status.displayName(), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        formatTimestamp(record.markedAt),
+                        formatDateTime(record.markedAt),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (success) Color(0xFF006722) else MaterialTheme.colorScheme.errorContainer
-                ) {
-                    Text(
-                        if (success) "SUCCESS" else "FAILED",
-                        Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
+                Pill(if (success) "SUCCESS" else "FAILED", positive = success)
             }
             HorizontalDivider()
-            DetailRow(
-                "Office",
-                "${record.officeLatitude.coordinate()}, ${record.officeLongitude.coordinate()}"
-            )
+            DetailRow("Office", formatCoordinates(record.officeLatitude, record.officeLongitude))
             DetailRow(
                 "Your location",
-                if (record.userLatitude != null && record.userLongitude != null) "${record.userLatitude.coordinate()}, ${record.userLongitude.coordinate()}" else "Unavailable"
+                if (record.userLatitude != null && record.userLongitude != null) {
+                    formatCoordinates(record.userLatitude, record.userLongitude)
+                } else {
+                    "Unavailable"
+                }
             )
             DetailRow(
                 "Distance",
-                record.distanceInMeters?.let { "${it.roundToInt()} m" } ?: "Unavailable")
+                record.distanceInMeters?.let { "${it.roundToInt()} m" } ?: "Unavailable"
+            )
             DetailRow(
                 "Accuracy",
-                record.accuracyInMeters?.let { "±${it.roundToInt()} m" } ?: "Unavailable")
+                record.accuracyInMeters?.let { "±${it.roundToInt()} m" } ?: "Unavailable"
+            )
         }
     }
 }
@@ -215,8 +202,3 @@ private fun DetailRow(label: String, value: String) {
         Text(value, style = MaterialTheme.typography.bodySmall)
     }
 }
-
-private fun Double.coordinate() = "%.5f".format(this)
-private fun formatTimestamp(value: Long): String =
-    DateTimeFormatter.ofPattern("MMM d, yyyy • h:mm a")
-        .format(Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()))
