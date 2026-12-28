@@ -10,4 +10,7 @@ data class AttendancePolicy(
     fun isOpenAt(time: LocalTime): Boolean = time >= startTime && time < endTime
 
     fun isWithinRadius(distanceInMeters: Double): Boolean = distanceInMeters <= radiusInMeters
+
+    fun isAccurateEnough(location: CurrentLocation): Boolean =
+        location.accuracyInMeters == null || location.accuracyInMeters <= radiusInMeters
 }

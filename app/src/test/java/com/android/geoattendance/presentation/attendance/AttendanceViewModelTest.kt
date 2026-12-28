@@ -13,6 +13,7 @@ import com.android.geoattendance.domain.usecase.MarkAttendanceUseCase
 import com.android.geoattendance.domain.usecase.ObserveAttendanceSnapshotUseCase
 import com.android.geoattendance.domain.usecase.ObserveTodayAttendanceUseCase
 import com.android.geoattendance.domain.usecase.SetOfficeLocationUseCase
+import com.android.geoattendance.locationNorthOfOffice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -118,5 +119,17 @@ class AttendanceViewModelTest {
         assertNull(office.office.value)
         assertEquals("Unable to get your current location", viewModel.state.value.message)
         assertFalse(viewModel.state.value.isSettingOffice)
+    }
+
+    @Test
+    fun `accuracy worse than the radius is flagged`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        observe(viewModel)
+        runCurrent()
+        assertFalse(viewModel.state.value.hasWeakAccuracy)
+
+        location.state.value = locationNorthOfOffice(0.0, accuracy = 2_000f)
+        runCurrent()
+        assertTrue(viewModel.state.value.hasWeakAccuracy)
     }
 }

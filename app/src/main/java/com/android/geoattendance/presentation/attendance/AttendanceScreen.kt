@@ -86,6 +86,7 @@ internal fun AttendanceScreen(
             )
             CurrentLocationCard(
                 locationState = state.snapshot?.locationState ?: LocationState.Loading,
+                hasWeakAccuracy = state.hasWeakAccuracy,
                 onPermission = onPermission,
                 onLocationSettings = onLocationSettings
             )
@@ -114,6 +115,7 @@ internal fun AttendanceScreen(
 @Composable
 private fun StatusCard(state: AttendanceUiState) {
     val snapshot = state.snapshot
+    val todayAttendance = snapshot?.todayAttendance
     val distance = snapshot?.eligibility?.distanceInMeters
     val canMark = snapshot?.eligibility?.canMark == true
 
@@ -142,7 +144,14 @@ private fun StatusCard(state: AttendanceUiState) {
                 snapshot.eligibility.reason.displayMessage(state.policy),
                 color = Color.White.copy(alpha = .9f)
             )
-            Pill(if (canMark) "Ready to mark" else "Not eligible now", positive = canMark)
+            Pill(
+                when {
+                    todayAttendance != null -> "Checked in at ${formatTime(todayAttendance.markedAt)}"
+                    canMark -> "Ready to mark"
+                    else -> "Not eligible now"
+                },
+                positive = todayAttendance != null || canMark
+            )
         }
     }
 }
@@ -173,12 +182,13 @@ private fun OfficeCard(office: OfficeLocation?, isSaving: Boolean, onSetOffice: 
 @Composable
 private fun CurrentLocationCard(
     locationState: LocationState,
+    hasWeakAccuracy: Boolean,
     onPermission: () -> Unit,
     onLocationSettings: () -> Unit
 ) {
     SectionCard("Current location", locationState.description(), Icons.Default.GpsFixed) {
         when (locationState) {
-            is LocationState.Available -> LocationDetails(locationState.location)
+            is LocationState.Available -> LocationDetails(locationState.location, hasWeakAccuracy)
 
             LocationState.PermissionDenied -> OutlinedButton(
                 onClick = onPermission,
@@ -196,12 +206,19 @@ private fun CurrentLocationCard(
 }
 
 @Composable
-private fun LocationDetails(location: CurrentLocation) {
+private fun LocationDetails(location: CurrentLocation, hasWeakAccuracy: Boolean) {
     Text(formatCoordinates(location.latitude, location.longitude))
     location.accuracyInMeters?.let { accuracy ->
         Text(
             "Accuracy: ±${accuracy.roundToInt()} m",
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    if (hasWeakAccuracy) {
+        Text(
+            "Weak accuracy: the distance may be wrong. Move to an open area and allow precise location.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
         )
     }
 }
