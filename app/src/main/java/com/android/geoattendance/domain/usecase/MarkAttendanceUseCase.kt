@@ -7,42 +7,36 @@ import com.android.geoattendance.domain.model.OfficeLocation
 import com.android.geoattendance.domain.repository.AttendanceRepository
 import com.android.geoattendance.domain.repository.LocationRepository
 import com.android.geoattendance.domain.time.TimeProvider
+import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
 class MarkAttendanceUseCase @Inject constructor(
-    private val repository: AttendanceRepository,
+    private val attendanceRepository: AttendanceRepository,
     private val locationRepository: LocationRepository,
-    private val eligibilityUseCase: CheckAttendanceEligibilityUseCase,
+    private val observeTodayAttendance: ObserveTodayAttendanceUseCase,
+    private val checkEligibility: CheckAttendanceEligibilityUseCase,
     private val timeProvider: TimeProvider
 ) {
-    suspend operator fun invoke(
-        office: OfficeLocation,
-        permissionGranted: Boolean
-    ): MarkAttendanceResult {
-        val today = timeProvider.todayEpochRange()
-        if (
-            repository.hasSuccessfulAttendanceBetween(
-                startInclusive = today.startInclusive,
-                endExclusive = today.endExclusive
-            )
-        ) {
-            return MarkAttendanceResult.AlreadyMarkedToday
-        }
-        val currentLocationState = locationRepository.getCurrentLocationState(permissionGranted)
-        val eligibility = eligibilityUseCase(permissionGranted, currentLocationState, office)
-        val current = (currentLocationState as? LocationState.Available)?.location
-        repository.addAttendance(
+    suspend operator fun invoke(office: OfficeLocation): MarkAttendanceResult {
+        val locationState = locationRepository.getCurrentLocation()
+        val alreadyMarkedToday = observeTodayAttendance().first() != null
+        val eligibility = checkEligibility(office, locationState, alreadyMarkedToday)
+        val status = eligibility.reason.attemptStatus
+            ?: return MarkAttendanceResult.AlreadyMarkedToday
+        val location = (locationState as? LocationState.Available)?.location
+
+        attendanceRepository.addAttendance(
             AttendanceRecord(
                 markedAt = timeProvider.now().toEpochMilli(),
                 officeLatitude = office.latitude,
                 officeLongitude = office.longitude,
-                userLatitude = current?.latitude,
-                userLongitude = current?.longitude,
+                userLatitude = location?.latitude,
+                userLongitude = location?.longitude,
                 distanceInMeters = eligibility.distanceInMeters,
-                accuracyInMeters = current?.accuracyInMeters,
-                status = eligibility.status
+                accuracyInMeters = location?.accuracyInMeters,
+                status = status
             )
         )
-        return MarkAttendanceResult.Saved(eligibility.status)
+        return MarkAttendanceResult.Saved(status)
     }
 }

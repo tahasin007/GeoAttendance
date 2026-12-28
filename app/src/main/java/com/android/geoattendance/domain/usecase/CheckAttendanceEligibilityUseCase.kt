@@ -2,74 +2,41 @@ package com.android.geoattendance.domain.usecase
 
 import com.android.geoattendance.domain.model.AttendanceEligibility
 import com.android.geoattendance.domain.model.AttendanceEligibilityReason
-import com.android.geoattendance.domain.model.AttendanceStatus
+import com.android.geoattendance.domain.model.AttendancePolicy
 import com.android.geoattendance.domain.model.LocationState
 import com.android.geoattendance.domain.model.OfficeLocation
 import com.android.geoattendance.domain.time.TimeProvider
-import java.time.LocalTime
 import javax.inject.Inject
 
-class CheckAttendanceEligibilityUseCase @Inject constructor(private val timeProvider: TimeProvider) {
+class CheckAttendanceEligibilityUseCase @Inject constructor(
+    private val policy: AttendancePolicy,
+    private val timeProvider: TimeProvider
+) {
     operator fun invoke(
-        permissionGranted: Boolean,
+        office: OfficeLocation?,
         locationState: LocationState,
-        office: OfficeLocation?
+        alreadyMarkedToday: Boolean
     ): AttendanceEligibility {
-        if (!permissionGranted || locationState is LocationState.PermissionDenied) {
-            return failure(
-                AttendanceStatus.FAILED_PERMISSION_DENIED,
-                AttendanceEligibilityReason.PERMISSION_REQUIRED
-            )
-        }
-        val current = (locationState as? LocationState.Available)?.location
-            ?: return failure(
-                AttendanceStatus.FAILED_LOCATION_UNAVAILABLE,
-                if (locationState is LocationState.Disabled) {
-                    AttendanceEligibilityReason.LOCATION_DISABLED
-                } else {
-                    AttendanceEligibilityReason.LOCATION_UNAVAILABLE
-                }
-            )
+        val location = (locationState as? LocationState.Available)?.location
+        val distance = if (office != null && location != null) distanceMeters(office, location) else null
         val now = timeProvider.now().atZone(timeProvider.zoneId()).toLocalTime()
-        if (now !in START_TIME..<END_TIME) {
-            return failure(
-                AttendanceStatus.FAILED_OUTSIDE_ALLOWED_TIME,
-                AttendanceEligibilityReason.OUTSIDE_ALLOWED_TIME
-            )
+
+        val reason = when {
+            office == null -> AttendanceEligibilityReason.OFFICE_NOT_SET
+            alreadyMarkedToday -> AttendanceEligibilityReason.ALREADY_MARKED_TODAY
+            distance == null -> locationState.missingLocationReason()
+            !policy.isOpenAt(now) -> AttendanceEligibilityReason.OUTSIDE_ALLOWED_TIME
+            !policy.isWithinRadius(distance) -> AttendanceEligibilityReason.OUT_OF_RANGE
+            else -> AttendanceEligibilityReason.ELIGIBLE
         }
-        if (office == null) {
-            return failure(
-                AttendanceStatus.FAILED_LOCATION_UNAVAILABLE,
-                AttendanceEligibilityReason.OFFICE_NOT_SET
-            )
-        }
-        val distance = distanceMeters(office, current)
-        return if (distance > MAX_DISTANCE_METERS) {
-            AttendanceEligibility(
-                AttendanceStatus.FAILED_OUT_OF_RANGE,
-                false,
-                AttendanceEligibilityReason.OUT_OF_RANGE,
-                distance
-            )
-        } else {
-            AttendanceEligibility(
-                AttendanceStatus.SUCCESS,
-                true,
-                AttendanceEligibilityReason.ELIGIBLE,
-                distance
-            )
-        }
+        return AttendanceEligibility(reason, distance)
     }
 
-    private fun failure(
-        status: AttendanceStatus,
-        reason: AttendanceEligibilityReason
-    ) =
-        AttendanceEligibility(status, false, reason, null)
-
-    companion object {
-        val START_TIME: LocalTime = LocalTime.of(6, 0)
-        val END_TIME: LocalTime = LocalTime.of(11, 0)
-        const val MAX_DISTANCE_METERS = 50.0
+    private fun LocationState.missingLocationReason() = when (this) {
+        LocationState.PermissionDenied -> AttendanceEligibilityReason.PERMISSION_REQUIRED
+        LocationState.Disabled -> AttendanceEligibilityReason.LOCATION_DISABLED
+        LocationState.Loading -> AttendanceEligibilityReason.LOCATION_LOADING
+        LocationState.Unavailable,
+        is LocationState.Available -> AttendanceEligibilityReason.LOCATION_UNAVAILABLE
     }
 }

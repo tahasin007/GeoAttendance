@@ -9,5 +9,6 @@ import androidx.room.RoomDatabase
     exportSchema = false
 )
 abstract class GeoAttendanceDatabase : RoomDatabase() {
-    abstract fun dao(): GeoAttendanceDao
+    abstract fun attendanceDao(): AttendanceDao
+    abstract fun officeLocationDao(): OfficeLocationDao
 }

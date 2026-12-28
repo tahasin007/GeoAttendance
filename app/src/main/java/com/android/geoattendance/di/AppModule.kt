@@ -2,8 +2,10 @@ package com.android.geoattendance.di
 
 import android.content.Context
 import androidx.room.Room
-import com.android.geoattendance.data.local.GeoAttendanceDao
+import com.android.geoattendance.data.local.AttendanceDao
 import com.android.geoattendance.data.local.GeoAttendanceDatabase
+import com.android.geoattendance.data.local.OfficeLocationDao
+import com.android.geoattendance.domain.model.AttendancePolicy
 import com.android.geoattendance.domain.time.TimeProvider
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
@@ -26,12 +28,19 @@ object AppModule {
             .build()
 
     @Provides
-    fun dao(database: GeoAttendanceDatabase): GeoAttendanceDao = database.dao()
+    fun attendanceDao(database: GeoAttendanceDatabase): AttendanceDao = database.attendanceDao()
+
+    @Provides
+    fun officeLocationDao(database: GeoAttendanceDatabase): OfficeLocationDao =
+        database.officeLocationDao()
 
     @Provides
     @Singleton
     fun fusedLocationClient(@ApplicationContext context: Context): FusedLocationProviderClient =
         LocationServices.getFusedLocationProviderClient(context)
+
+    @Provides
+    fun attendancePolicy(): AttendancePolicy = AttendancePolicy()
 
     @Provides
     @Singleton

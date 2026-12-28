@@ -1,129 +1,54 @@
 package com.android.geoattendance.data.repository
 
-import android.Manifest
 import android.annotation.SuppressLint
-import android.content.Context
-import android.content.pm.PackageManager
-import android.location.LocationManager
-import androidx.core.content.ContextCompat
-import com.android.geoattendance.domain.model.CurrentLocation
-import com.android.geoattendance.domain.model.LocationState
-import com.android.geoattendance.domain.repository.LocationRepository
+import android.location.Location
+import android.os.Looper
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.Priority
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.google.android.gms.tasks.CancellationTokenSource
+import com.android.geoattendance.data.location.LocationAccess
+import com.android.geoattendance.data.location.LocationAccessChecker
+import com.android.geoattendance.domain.model.CurrentLocation
+import com.android.geoattendance.domain.model.LocationState
+import com.android.geoattendance.domain.repository.LocationRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FusedLocationRepositoryImpl @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val client: FusedLocationProviderClient
+    private val client: FusedLocationProviderClient,
+    private val accessChecker: LocationAccessChecker
 ) : LocationRepository {
 
-    @SuppressLint("MissingPermission")
-    override fun observeLocation(permissionGranted: Boolean): Flow<LocationState> = callbackFlow {
-        if (!permissionGranted || !hasPermission()) {
-            trySend(LocationState.PermissionDenied)
-            close()
-            return@callbackFlow
+    override fun observeLocation(): Flow<LocationState> =
+        accessChecker.observe().flatMapLatest { access ->
+            access.blockedState()?.let { flowOf(it) } ?: locationUpdates()
         }
-        if (!isLocationEnabled()) {
-            trySend(LocationState.Disabled)
-            close()
-            return@callbackFlow
-        }
-
-        trySend(LocationState.Loading)
-        var hasDeliveredLocation = false
-        var accessWasBlocked = false
-        val unavailableJob = launch {
-            delay(INITIAL_LOCATION_TIMEOUT_MILLIS.milliseconds)
-            if (!hasDeliveredLocation) trySend(LocationState.Unavailable)
-        }
-        val request = LocationRequest.Builder(
-            Priority.PRIORITY_HIGH_ACCURACY,
-            LOCATION_UPDATE_INTERVAL_MILLIS
-        )
-            .setMinUpdateIntervalMillis(MIN_LOCATION_UPDATE_INTERVAL_MILLIS)
-            .setWaitForAccurateLocation(false)
-            .build()
-        val callback = object : LocationCallback() {
-            override fun onLocationResult(result: LocationResult) {
-                if (!hasPermission()) {
-                    accessWasBlocked = true
-                    trySend(LocationState.PermissionDenied)
-                    return
-                }
-                if (!isLocationEnabled()) {
-                    accessWasBlocked = true
-                    trySend(LocationState.Disabled)
-                    return
-                }
-                val location = result.lastLocation ?: return
-                accessWasBlocked = false
-                hasDeliveredLocation = true
-                unavailableJob.cancel()
-                trySend(LocationState.Available(location.toDomain()))
-            }
-        }
-
-        val accessMonitorJob = launch {
-            while (true) {
-                delay(LOCATION_ACCESS_CHECK_INTERVAL_MILLIS)
-                when {
-                    !hasPermission() -> {
-                        accessWasBlocked = true
-                        trySend(LocationState.PermissionDenied)
-                    }
-                    !isLocationEnabled() -> {
-                        accessWasBlocked = true
-                        trySend(LocationState.Disabled)
-                    }
-                    accessWasBlocked -> {
-                        accessWasBlocked = false
-                        trySend(LocationState.Loading)
-                    }
-                }
-            }
-        }
-
-        try {
-            client.requestLocationUpdates(request, callback, context.mainLooper)
-        } catch (_: SecurityException) {
-            trySend(LocationState.PermissionDenied)
-            close()
-        }
-
-        awaitClose {
-            unavailableJob.cancel()
-            accessMonitorJob.cancel()
-            client.removeLocationUpdates(callback)
-        }
-    }
 
     @SuppressLint("MissingPermission")
-    override suspend fun getCurrentLocation(permissionGranted: Boolean): CurrentLocation? {
-        return (getCurrentLocationState(permissionGranted) as? LocationState.Available)?.location
-    }
-
-    @SuppressLint("MissingPermission")
-    override suspend fun getCurrentLocationState(permissionGranted: Boolean): LocationState {
-        if (!permissionGranted || !hasPermission()) return LocationState.PermissionDenied
-        if (!isLocationEnabled()) return LocationState.Disabled
+    override suspend fun getCurrentLocation(): LocationState {
+        accessChecker.current().blockedState()?.let { return it }
+        val cancellation = CancellationTokenSource()
         return try {
-            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
-                .await()
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancellation.token)
+                .await(cancellation)
                 ?.let { LocationState.Available(it.toDomain()) }
                 ?: LocationState.Unavailable
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: SecurityException) {
             LocationState.PermissionDenied
         } catch (_: Exception) {
@@ -131,32 +56,49 @@ class FusedLocationRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun isLocationEnabled(): Boolean {
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        return manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
-                manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    @SuppressLint("MissingPermission")
+    private fun locationUpdates(): Flow<LocationState> = callbackFlow {
+        trySend(LocationState.Loading)
+        val firstFixTimeout = launch {
+            delay(FIRST_FIX_TIMEOUT)
+            trySend(LocationState.Unavailable)
+        }
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                val location = result.lastLocation ?: return
+                firstFixTimeout.cancel()
+                trySend(LocationState.Available(location.toDomain()))
+            }
+        }
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, UPDATE_INTERVAL_MILLIS)
+            .setMinUpdateIntervalMillis(MIN_UPDATE_INTERVAL_MILLIS)
+            .setWaitForAccurateLocation(false)
+            .build()
+
+        try {
+            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+        } catch (_: SecurityException) {
+            firstFixTimeout.cancel()
+            trySend(LocationState.PermissionDenied)
+        }
+        awaitClose { client.removeLocationUpdates(callback) }
     }
 
-    private fun hasPermission(): Boolean =
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ) == PackageManager.PERMISSION_GRANTED
+    private fun LocationAccess.blockedState(): LocationState? = when (this) {
+        LocationAccess.PERMISSION_DENIED -> LocationState.PermissionDenied
+        LocationAccess.DISABLED -> LocationState.Disabled
+        LocationAccess.APPROXIMATE, LocationAccess.PRECISE -> null
+    }
 
-    private fun android.location.Location.toDomain() = CurrentLocation(
+    private fun Location.toDomain() = CurrentLocation(
         latitude = latitude,
         longitude = longitude,
-        accuracyInMeters = accuracy
+        accuracyInMeters = if (hasAccuracy()) accuracy else null
     )
 
     private companion object {
-        const val LOCATION_UPDATE_INTERVAL_MILLIS = 5_000L
-        const val MIN_LOCATION_UPDATE_INTERVAL_MILLIS = 2_000L
-        const val INITIAL_LOCATION_TIMEOUT_MILLIS = 15_000L
-        const val LOCATION_ACCESS_CHECK_INTERVAL_MILLIS = 1_000L
+        const val UPDATE_INTERVAL_MILLIS = 5_000L
+        const val MIN_UPDATE_INTERVAL_MILLIS = 2_000L
+        val FIRST_FIX_TIMEOUT = 15.seconds
     }
 }

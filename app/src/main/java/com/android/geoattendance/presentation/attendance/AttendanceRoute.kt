@@ -10,7 +10,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,9 +21,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -34,27 +30,28 @@ fun AttendanceRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var permissionRequested by rememberSaveable { mutableStateOf(false) }
+    var setOfficeWhenGranted by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         permissionRequested = true
-        viewModel.onAction(AttendanceAction.PermissionChanged(result.values.any { it }))
+        if (setOfficeWhenGranted && result.values.any { it }) {
+            viewModel.onAction(AttendanceAction.SetOfficeLocation)
+        }
+        setOfficeWhenGranted = false
     }
 
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onAction(
-                    AttendanceAction.PermissionChanged(context.hasLocationPermission())
-                )
-            }
+    // Android ignores further requests once permission is permanently denied, so use app settings.
+    fun requestPermission(setOfficeAfterwards: Boolean) {
+        if (permissionRequested && context.isLocationPermissionPermanentlyDenied()) {
+            context.openAppSettings()
+        } else {
+            setOfficeWhenGranted = setOfficeAfterwards
+            permissionLauncher.launch(LOCATION_PERMISSIONS)
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(state.message) {
@@ -64,10 +61,6 @@ fun AttendanceRoute(
         }
     }
 
-    val permanentlyDenied = permissionRequested &&
-            !context.hasLocationPermission() &&
-            (context as? Activity)?.hasPermanentlyDeniedLocationPermission() == true
-
     AttendanceScreen(
         state = state,
         snackbarHostState = snackbarHostState,
@@ -76,35 +69,28 @@ fun AttendanceRoute(
             if (context.hasLocationPermission()) {
                 viewModel.onAction(AttendanceAction.SetOfficeLocation)
             } else {
-                permissionLauncher.launch(LOCATION_PERMISSIONS)
+                requestPermission(setOfficeAfterwards = true)
             }
         },
         onMark = { viewModel.onAction(AttendanceAction.MarkAttendance) },
-        onPermission = {
-            if (permanentlyDenied) {
-                context.startActivity(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        "package:${context.packageName}".toUri()
-                    )
-                )
-            } else {
-                permissionLauncher.launch(LOCATION_PERMISSIONS)
-            }
-        },
+        onPermission = { requestPermission(setOfficeAfterwards = false) },
         onLocationSettings = {
             context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
     )
 }
 
+private fun Context.openAppSettings() = startActivity(
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
+)
+
 private fun Context.hasLocationPermission(): Boolean = LOCATION_PERMISSIONS.any {
     ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
 }
 
-private fun Activity.hasPermanentlyDeniedLocationPermission(): Boolean =
-    LOCATION_PERMISSIONS.all { permission ->
-        !ActivityCompat.shouldShowRequestPermissionRationale(this, permission)
+private fun Context.isLocationPermissionPermanentlyDenied(): Boolean =
+    this is Activity && !hasLocationPermission() && LOCATION_PERMISSIONS.none {
+        ActivityCompat.shouldShowRequestPermissionRationale(this, it)
     }
 
 private val LOCATION_PERMISSIONS = arrayOf(
