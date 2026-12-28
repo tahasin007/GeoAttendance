@@ -46,3 +46,5 @@ app/src/main/java/com/android/geoattendance/
 `presentation` and `data` both depend on `domain`, which has no Android code.
 
 To change the check-in hours or radius, edit [AttendancePolicy.kt](app/src/main/java/com/android/geoattendance/domain/model/AttendancePolicy.kt). The rules and on-screen text both follow it.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the app works and why.
